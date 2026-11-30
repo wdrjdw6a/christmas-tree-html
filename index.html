@@ -1,0 +1,245 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Christmas Tree</title>
+<style>
+  html,body{margin:0;padding:0;height:100%;background:#000;overflow:hidden;}
+  canvas{display:block;width:100vw;height:100vh;}
+</style>
+</head>
+<body>
+<canvas id="cv"></canvas>
+<script>
+const cv=document.getElementById('cv');
+const ctx=cv.getContext('2d');
+
+/* 逻辑坐标系（与原 pygame 一致） */
+const W=1600, H=900;
+const TAU=Math.PI*2;
+const CAM_DIST=13, CAM_HEIGHT=6.0, PITCH=-0.25, TREE_HEIGHT=12.0;
+const cosP=Math.cos(PITCH), sinP=Math.sin(PITCH);
+
+function rand(a,b){return a+Math.random()*(b-a);}
+function gauss(mu,sigma){
+  let u=0,v=0;
+  while(u===0)u=Math.random();
+  while(v===0)v=Math.random();
+  return mu+sigma*Math.sqrt(-2*Math.log(u))*Math.cos(TAU*v);
+}
+
+/* ---------- 生成树粒子 ---------- */
+function genTree(){
+  const pts=[];
+  const loops=9;
+  const TREE_POINTS=7000;
+  const spiralN=Math.floor(TREE_POINTS*0.7);
+  for(let i=0;i<spiralN;i++){
+    const u=Math.random();
+    const h=Math.pow(u,1.6);
+    const y=TREE_HEIGHT*h+0.2;
+    let baseR=Math.pow(1-h,1.1)*3.2;
+    const bw=Math.max(0,Math.sin((h*5.8+0.15)*TAU));
+    baseR*=1+0.65*bw;
+    const t=u*loops*TAU;
+    const angle=t+rand(-0.22,0.22);
+    const r=baseR*rand(0.85,1.08);
+    const x=Math.cos(angle)*r, z=Math.sin(angle)*r;
+    let midBoost=1-Math.abs(h-0.55)*1.5;
+    midBoost=Math.max(0.15,midBoost);
+    let g=155+Math.floor(90*midBoost)+Math.floor(rand(-15,20));
+    let b=185+Math.floor(70*midBoost)+Math.floor(rand(-15,35));
+    g=Math.min(255,g); b=Math.min(255,b);
+    let color=[255,g,b];
+    if(Math.random()<0.08){
+      color=[255,255-Math.floor(rand(0,35)),230+Math.floor(rand(0,25))];
+    }
+    pts.push([x,y,z,color]);
+  }
+  const fillN=TREE_POINTS-spiralN;
+  for(let i=0;i<fillN;i++){
+    const h=Math.pow(Math.random(),1.9);
+    const y=TREE_HEIGHT*h+0.2+rand(-0.08,0.08);
+    let baseR=Math.pow(1-h,1.1)*4.3;
+    const bw=Math.max(0,Math.sin((h*5.8+0.15)*TAU));
+    baseR*=1+0.65*bw;
+    const r=baseR*Math.sqrt(Math.random());
+    const angle=Math.random()*TAU;
+    const x=Math.cos(angle)*r+rand(-0.08,0.08);
+    const z=Math.sin(angle)*r+rand(-0.08,0.08);
+    const g=Math.floor(rand(165,225)), b=Math.floor(rand(190,250));
+    pts.push([x,y,z,[255,g,b]]);
+  }
+  return pts;
+}
+
+/* ---------- 地面光环 ---------- */
+function genGround(){
+  const pts=[];
+  const rings=[4.6,6.0,7.4,8.8,10.2,11.4];
+  const GROUND_POINTS=700;
+  for(let i=0;i<GROUND_POINTS;i++){
+    const ring=rings[Math.floor(Math.random()*rings.length)];
+    const r=gauss(ring,0.3);
+    const theta=Math.random()*TAU;
+    const x=Math.cos(theta)*r, z=Math.sin(theta)*r, y=-0.25;
+    let c;
+    if(Math.random()<0.15)c=Math.floor(rand(235,255));
+    else c=Math.floor(rand(190,235));
+    pts.push([x,y,z,[c,c,255]]);
+  }
+  return pts;
+}
+
+/* ---------- 空中星点 ---------- */
+function genStars(){
+  const pts=[];
+  const STAR_POINTS=220;
+  for(let i=0;i<STAR_POINTS;i++){
+    const x=rand(-18,18), z=rand(-18,18), y=rand(3,18);
+    const base=Math.floor(rand(215,255));
+    pts.push([x,y,z,[base,base,255]]);
+  }
+  return pts;
+}
+
+/* ---------- 树顶 3D 爱心 ---------- */
+function genHeart(){
+  const pts=[];
+  const scale=0.9, topY=TREE_HEIGHT+0.05;
+  const HEART_POINTS=240;
+  while(pts.length<HEART_POINTS){
+    const x=rand(-1.3,1.3), y=rand(-1.4,1.4);
+    const f=Math.pow(x*x+y*y-1.0,3)-x*x*Math.pow(y,3);
+    if(f<=0.0){
+      const wx=x*scale*0.8;
+      const wy=topY+(y+1.0)*scale*0.5;
+      const wz=rand(-0.18,0.18);
+      const dist=Math.hypot(x,y);
+      const factor=Math.max(0.35,1.15-0.5*dist);
+      let g=Math.floor(130*factor+80);
+      let b=Math.floor(190*factor+70);
+      g=Math.max(120,Math.min(255,g));
+      b=Math.max(120,Math.min(255,b));
+      pts.push([wx,wy,wz,[255,g,b]]);
+    }
+  }
+  return pts;
+}
+
+/* ---------- 前景 2D 雪花 ---------- */
+let flakes=[];
+function respawnFlake(f){
+  f[0]=rand(0,W); f[1]=rand(-80,-10);
+  f[2]=rand(10,16); f[3]=rand(30,45);
+  const travel=H+80-f[1];
+  f[5]=travel/f[3]; f[4]=f[5];
+}
+function initSnow(){
+  flakes=[];
+  for(let i=0;i<10;i++){
+    const f=[0,0,0,0,0,0];
+    respawnFlake(f);
+    flakes.push(f);
+  }
+}
+
+/* ---------- 3D -> 2D 投影（俯视） ---------- */
+function project(x,y,z,angle){
+  const c=Math.cos(angle), s=Math.sin(angle);
+  const xz=x*c-z*s, zz=x*s+z*c;
+  const yp=y*cosP-zz*sinP;
+  let zp=y*sinP+zz*cosP+CAM_DIST;
+  const ypp=yp-CAM_HEIGHT;
+  if(zp<=0.1)return null;
+  const f=(H*0.63)/zp;
+  return [W/2+xz*f, H/2-ypp*f, zp];
+}
+
+const particles=[...genTree(),...genGround(),...genStars(),...genHeart()];
+initSnow();
+
+/* ---------- 画布自适应 ---------- */
+let scale=1, offX=0, offY=0;
+function resize(){
+  const dpr=Math.min(window.devicePixelRatio||1,2);
+  cv.width=window.innerWidth*dpr;
+  cv.height=window.innerHeight*dpr;
+  scale=Math.min(cv.width/W, cv.height/H);
+  offX=(cv.width-W*scale)/2;
+  offY=(cv.height-H*scale)/2;
+}
+window.addEventListener('resize',resize);
+resize();
+
+let angle=0;
+let last=performance.now();
+
+function frame(now){
+  const dt=Math.min(0.05,(now-last)/1000);
+  last=now;
+
+  ctx.setTransform(1,0,0,1,0,0);
+  ctx.fillStyle='#000';
+  ctx.fillRect(0,0,cv.width,cv.height);
+  ctx.setTransform(scale,0,0,scale,offX,offY);
+
+  /* 雪花更新 */
+  for(const f of flakes){
+    f[1]+=f[3]*dt;
+    f[4]-=dt;
+    if(f[4]<=0||f[1]>H+50)respawnFlake(f);
+  }
+
+  /* 投影 + 排序（远到近） */
+  const draw=[];
+  for(const p of particles){
+    const pr=project(p[0],p[1],p[2],angle);
+    if(pr){
+      const size=Math.max(1,Math.floor(3.6-pr[2]*0.13));
+      draw.push([pr[2],pr[0],pr[1],size,p[3]]);
+    }
+  }
+  draw.sort((a,b)=>b[0]-a[0]);
+
+  for(const d of draw){
+    const sx=d[1], sy=d[2];
+    if(sx<0||sx>=W||sy<0||sy>=H)continue;
+    const col=d[4];
+    ctx.fillStyle=`rgb(${col[0]},${col[1]},${col[2]})`;
+    const r=d[3];
+    ctx.beginPath();
+    ctx.arc(sx,sy,r,0,TAU);
+    ctx.fill();
+  }
+
+  /* 前景大雪花（多层光晕） */
+  for(const f of flakes){
+    const phase=f[4]/f[5];
+    let alpha=phase>0.3?255:Math.floor(255*(phase/0.3));
+    alpha=Math.max(0,Math.min(255,alpha));
+    const cx=f[0], cy=f[1], r=f[2];
+    const layers=[[1.3,alpha/20],[1.0,alpha/12],[0.75,alpha/6],[0.55,alpha/3],[0.45,alpha]];
+    for(const [mr,al] of layers){
+      if(al<=0)continue;
+      ctx.fillStyle=`rgba(255,255,255,${al/255})`;
+      ctx.beginPath();
+      ctx.arc(cx,cy,Math.max(1,r*mr),0,TAU);
+      ctx.fill();
+    }
+  }
+
+  /* 唯一保留的文字 */
+  ctx.fillStyle='#fff';
+  ctx.font='italic 45px "Segoe Script","Brush Script MT","Comic Sans MS",cursive';
+  ctx.textBaseline='alphabetic';
+  ctx.fillText('a cong zhizuo',40,H/3);
+
+  angle+=0.0045;
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+</script>
+</body>
+</html>
